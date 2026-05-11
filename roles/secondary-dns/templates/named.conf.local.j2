@@ -1,0 +1,21 @@
+// ═══════════════════════════════════════════════════════════
+// Secondary DNS — Slave Zone Declarations
+// Master: {{ primary_ip }} ({{ primary_host }}.{{ domain }})
+// Managed by Ansible
+// ═══════════════════════════════════════════════════════════
+
+// Forward Zone (slave)
+zone "{{ domain }}" {
+    type slave;
+    file "{{ zones_dir }}/slave.forward.{{ domain }}.db";
+    masters { {{ primary_ip }}; };
+    allow-notify { {{ primary_ip }}; };
+};
+
+// Reverse Zone (slave)
+zone "{{ reverse_zone }}.in-addr.arpa" {
+    type slave;
+    file "{{ zones_dir }}/slave.reverse.{{ reverse_zone }}.db";
+    masters { {{ primary_ip }}; };
+    allow-notify { {{ primary_ip }}; };
+};

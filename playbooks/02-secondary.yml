@@ -1,0 +1,9 @@
+---
+# Человек 2 — запуск только Secondary DNS
+# ansible-playbook -i inventory/hosts.yml playbooks/02-secondary.yml
+- name: "Secondary DNS Setup"
+  hosts: secondary
+  become: true
+  roles:
+    - common
+    - secondary-dns

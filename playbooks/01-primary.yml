@@ -1,0 +1,9 @@
+---
+# Человек 1 — запуск только Primary DNS
+# ansible-playbook -i inventory/hosts.yml playbooks/01-primary.yml
+- name: "Primary DNS Setup"
+  hosts: primary
+  become: true
+  roles:
+    - common
+    - primary-dns

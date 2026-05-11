@@ -1,0 +1,9 @@
+---
+# Человек 3 — запуск только Caching DNS
+# ansible-playbook -i inventory/hosts.yml playbooks/03-caching.yml
+- name: "Caching DNS Setup"
+  hosts: caching
+  become: true
+  roles:
+    - common
+    - caching-dns

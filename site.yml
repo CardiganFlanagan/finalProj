@@ -1,0 +1,61 @@
+---
+# ════════════════════════════════════════════════════════════
+# site.yml — Главный playbook
+# Запускает все роли в правильном порядке
+#
+# Использование:
+#   ansible-playbook -i inventory/hosts.yml site.yml          # всё
+#   ansible-playbook -i inventory/hosts.yml site.yml --tags primary
+#   ansible-playbook -i inventory/hosts.yml site.yml --tags secondary
+#   ansible-playbook -i inventory/hosts.yml site.yml --tags caching
+#   ansible-playbook -i inventory/hosts.yml site.yml --tags forwarding
+#   ansible-playbook -i inventory/hosts.yml site.yml --tags dashboard
+# ════════════════════════════════════════════════════════════
+
+# ── Шаг 1: Общая подготовка на ВСЕХ серверах ──
+- name: "Common — Установка Bind9 на все серверы"
+  hosts: dns_servers
+  become: true
+  roles:
+    - role: common
+      tags: [common, always]
+
+# ── Шаг 2: Primary DNS (первый — все зависят от него) ──
+- name: "Человек 1 — Primary DNS (Master)"
+  hosts: primary
+  become: true
+  roles:
+    - role: primary-dns
+      tags: [primary]
+
+# ── Шаг 3: Caching DNS (параллельно, независим) ──
+- name: "Человек 3 — Caching DNS"
+  hosts: caching
+  become: true
+  roles:
+    - role: caching-dns
+      tags: [caching]
+
+# ── Шаг 4: Forwarding DNS (параллельно, независим) ──
+- name: "Человек 4 — Forwarding DNS"
+  hosts: forwarding
+  become: true
+  roles:
+    - role: forwarding-dns
+      tags: [forwarding]
+
+# ── Шаг 5: Secondary DNS (после Primary) ──
+- name: "Человек 2 — Secondary DNS (Slave)"
+  hosts: secondary
+  become: true
+  roles:
+    - role: secondary-dns
+      tags: [secondary]
+
+# ── Шаг 6: Dashboard (опционально) ──
+- name: "Nginx Dashboard — Мониторинг"
+  hosts: primary
+  become: true
+  roles:
+    - role: nginx-dashboard
+      tags: [dashboard, nginx]

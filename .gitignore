@@ -1,0 +1,9 @@
+*.retry
+*.pem
+*.key
+.vagrant/
+*.box
+*.log
+.env
+__pycache__/
+*.pyc

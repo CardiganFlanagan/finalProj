@@ -1,0 +1,24 @@
+;; ═══════════════════════════════════════════════════════════
+;; Reverse Zone: {{ reverse_zone }}.in-addr.arpa
+;; Managed by Ansible — DO NOT EDIT MANUALLY
+;; Generated: {{ ansible_date_time.iso8601 }}
+;; ═══════════════════════════════════════════════════════════
+
+$TTL    {{ soa_ttl }}
+
+;; ── SOA ──
+@       IN      SOA     {{ primary_host }}.{{ domain }}. {{ admin_email }}. (
+                        {{ soa_serial }}  ; Serial
+                        {{ soa_refresh }} ; Refresh
+                        {{ soa_retry }}   ; Retry
+                        {{ soa_expire }}  ; Expire
+                        {{ soa_neg_cache_ttl }} ) ; Negative Cache TTL
+
+;; ── NS ──
+@       IN      NS      {{ primary_host }}.{{ domain }}.
+@       IN      NS      {{ secondary_host }}.{{ domain }}.
+
+;; ── PTR Records (IP → Host) ──
+{% for record in dns_a_records | sort(attribute='ip') %}
+{{ "%-8s" | format(record.ip.split('.')[-1]) }} IN      PTR     {{ record.name }}.{{ domain }}.
+{% endfor %}

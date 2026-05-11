@@ -1,0 +1,41 @@
+#!/bin/bash
+# Managed by Ansible — DNS Health Check CGI
+
+echo "Content-Type: application/json"
+echo "Access-Control-Allow-Origin: *"
+echo ""
+
+SERVERS=(
+    "Primary:{{ primary_ip }}:master"
+    "Secondary:{{ secondary_ip }}:slave"
+    "Caching:{{ caching_ip }}:cache"
+    "Forwarding:{{ forwarding_ip }}:forwarder"
+)
+
+json='{"timestamp":"'$(date -Iseconds)'","domain":"{{ domain }}","servers":['
+first=true
+
+for entry in "${SERVERS[@]}"; do
+    IFS=':' read -r name ip type <<< "$entry"
+    start=$(date +%s%N)
+    result=$(dig +short +time=2 +tries=1 {{ primary_host }}.{{ domain }} @${ip} 2>/dev/null)
+    end=$(date +%s%N)
+
+    if [[ -n "$result" ]]; then
+        status="online"; latency=$(( (end - start) / 1000000 ))
+    else
+        result=$(dig +short +time=2 +tries=1 google.com @${ip} 2>/dev/null | head -1)
+        if [[ -n "$result" ]]; then
+            status="online"; latency=$(( (end - start) / 1000000 ))
+        else
+            status="offline"; latency=0; result="N/A"
+        fi
+    fi
+
+    $first || json+=','
+    first=false
+    json+='{"name":"'${name}'","ip":"'${ip}'","type":"'${type}'","status":"'${status}'","latency_ms":'${latency}',"result":"'${result}'"}'
+done
+
+json+=']}'
+echo "$json"

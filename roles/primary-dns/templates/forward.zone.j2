@@ -1,0 +1,34 @@
+;; ═══════════════════════════════════════════════════════════
+;; Forward Zone: {{ domain }}
+;; Managed by Ansible — DO NOT EDIT MANUALLY
+;; Generated: {{ ansible_date_time.iso8601 }}
+;; ═══════════════════════════════════════════════════════════
+
+$TTL    {{ soa_ttl }}
+
+;; ── SOA (Start of Authority) ──
+@       IN      SOA     {{ primary_host }}.{{ domain }}. {{ admin_email }}. (
+                        {{ soa_serial }}  ; Serial  (YYYYMMDDNN)
+                        {{ soa_refresh }} ; Refresh
+                        {{ soa_retry }}   ; Retry
+                        {{ soa_expire }}  ; Expire
+                        {{ soa_neg_cache_ttl }} ) ; Negative Cache TTL
+
+;; ── NS (Name Servers) ──
+@       IN      NS      {{ primary_host }}.{{ domain }}.
+@       IN      NS      {{ secondary_host }}.{{ domain }}.
+
+;; ── MX (Mail Exchange) ──
+{% for mx in dns_mx_records %}
+@       IN      MX      {{ mx.priority }}  {{ mx.host }}
+{% endfor %}
+
+;; ── A Records (Host → IP) ──
+{% for record in dns_a_records | sort(attribute='ip') %}
+{{ "%-12s" | format(record.name) }} IN      A       {{ record.ip }}
+{% endfor %}
+
+;; ── CNAME Records (Aliases) ──
+{% for record in dns_cname_records %}
+{{ "%-12s" | format(record.name) }} IN      CNAME   {{ record.target }}
+{% endfor %}

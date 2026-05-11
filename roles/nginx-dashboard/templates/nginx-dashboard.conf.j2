@@ -1,0 +1,23 @@
+server {
+    listen {{ dashboard_port }};
+    server_name _;
+
+    root /var/www/dns-dashboard;
+    index index.html;
+
+    location /api/status {
+        gzip off;
+        include /etc/nginx/fastcgi_params;
+        fastcgi_param SCRIPT_FILENAME /usr/lib/cgi-bin/dns-status.sh;
+        fastcgi_pass unix:/var/run/fcgiwrap.socket;
+    }
+
+    location / {
+        try_files $uri $uri/ =404;
+    }
+
+    location ~* \.(css|js|png|svg|ico)$ {
+        expires 1h;
+        add_header Cache-Control "public";
+    }
+}

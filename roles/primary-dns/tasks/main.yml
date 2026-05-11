@@ -1,0 +1,135 @@
+---
+# ════════════════════════════════════════════════════════════
+# Role: primary-dns — Человек 1 — Master DNS Server
+# ════════════════════════════════════════════════════════════
+
+- name: "PRIMARY | Бэкап текущей конфигурации"
+  ansible.builtin.archive:
+    path: "{{ bind_dir }}"
+    dest: "/tmp/bind9-backup-{{ ansible_date_time.iso8601_basic_short }}.tar.gz"
+    format: gz
+  ignore_errors: true
+
+# ── named.conf.options ──
+- name: "PRIMARY | Настройка named.conf.options"
+  ansible.builtin.template:
+    src: named.conf.options.j2
+    dest: "{{ bind_dir }}/named.conf.options"
+    owner: root
+    group: bind
+    mode: "0644"
+    validate: "named-checkconf %s"
+  notify: restart bind9
+
+# ── named.conf.local ──
+- name: "PRIMARY | Объявление зон в named.conf.local"
+  ansible.builtin.template:
+    src: named.conf.local.j2
+    dest: "{{ bind_dir }}/named.conf.local"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: restart bind9
+
+# ── Forward Zone ──
+- name: "PRIMARY | Создание Forward Zone ({{ domain }})"
+  ansible.builtin.template:
+    src: forward.zone.j2
+    dest: "{{ zones_dir }}/forward.{{ domain }}.db"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: reload bind9
+
+# ── Reverse Zone ──
+- name: "PRIMARY | Создание Reverse Zone ({{ reverse_zone }}.in-addr.arpa)"
+  ansible.builtin.template:
+    src: reverse.zone.j2
+    dest: "{{ zones_dir }}/reverse.{{ reverse_zone }}.db"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: reload bind9
+
+# ── Валидация зон ──
+- name: "PRIMARY | Валидация Forward Zone"
+  ansible.builtin.command:
+    cmd: "named-checkzone {{ domain }} {{ zones_dir }}/forward.{{ domain }}.db"
+  register: forward_check
+  changed_when: false
+
+- name: "PRIMARY | Валидация Reverse Zone"
+  ansible.builtin.command:
+    cmd: "named-checkzone {{ reverse_zone }}.in-addr.arpa {{ zones_dir }}/reverse.{{ reverse_zone }}.db"
+  register: reverse_check
+  changed_when: false
+
+- name: "PRIMARY | Вывод результатов валидации"
+  ansible.builtin.debug:
+    msg:
+      - "Forward Zone: {{ forward_check.stdout }}"
+      - "Reverse Zone: {{ reverse_check.stdout }}"
+
+# ── Проверка конфигурации ──
+- name: "PRIMARY | Проверка named-checkconf"
+  ansible.builtin.command:
+    cmd: named-checkconf
+  register: conf_check
+  changed_when: false
+
+# ── Перезапуск (flush handlers) ──
+- name: "PRIMARY | Применение конфигурации"
+  ansible.builtin.meta: flush_handlers
+
+# ── Ожидание запуска ──
+- name: "PRIMARY | Ожидание запуска Bind9"
+  ansible.builtin.wait_for:
+    port: 53
+    host: "{{ primary_ip }}"
+    delay: 2
+    timeout: 30
+
+# ── Тесты ──
+- name: "PRIMARY | Тест — Forward lookup (A-записи)"
+  ansible.builtin.command:
+    cmd: "dig +short {{ item.name }}.{{ domain }} @{{ primary_ip }}"
+  register: forward_tests
+  loop: "{{ dns_a_records[:5] }}"
+  changed_when: false
+
+- name: "PRIMARY | Результаты Forward lookup"
+  ansible.builtin.debug:
+    msg: "{{ item.item.name }}.{{ domain }} → {{ item.stdout }}"
+  loop: "{{ forward_tests.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+- name: "PRIMARY | Тест — NS записи"
+  ansible.builtin.command:
+    cmd: "dig +short {{ domain }} NS @{{ primary_ip }}"
+  register: ns_test
+  changed_when: false
+
+- name: "PRIMARY | Результат NS"
+  ansible.builtin.debug:
+    msg: "NS записи: {{ ns_test.stdout_lines }}"
+
+- name: "PRIMARY | Тест — MX запись"
+  ansible.builtin.command:
+    cmd: "dig +short {{ domain }} MX @{{ primary_ip }}"
+  register: mx_test
+  changed_when: false
+
+- name: "PRIMARY | Результат MX"
+  ansible.builtin.debug:
+    msg: "MX: {{ mx_test.stdout }}"
+
+- name: "PRIMARY ✓ Сервер готов"
+  ansible.builtin.debug:
+    msg:
+      - "═══════════════════════════════════════"
+      - "PRIMARY DNS СЕРВЕР ГОТОВ!"
+      - "IP:     {{ primary_ip }}"
+      - "Домен:  {{ domain }}"
+      - "Записей: {{ dns_a_records | length }} A + {{ dns_cname_records | length }} CNAME + {{ dns_mx_records | length }} MX"
+      - "═══════════════════════════════════════"

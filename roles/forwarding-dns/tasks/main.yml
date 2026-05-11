@@ -1,0 +1,111 @@
+---
+# ════════════════════════════════════════════════════════════
+# Role: forwarding-dns — Человек 4 — Forwarding DNS Server
+# ЗАВИСИМОСТЬ: нет (параллельно), но conditional нужен Primary
+# ════════════════════════════════════════════════════════════
+
+# ── named.conf.options ──
+- name: "FORWARDING | Настройка named.conf.options"
+  ansible.builtin.template:
+    src: named.conf.options.j2
+    dest: "{{ bind_dir }}/named.conf.options"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: restart bind9
+
+# ── named.conf.local (conditional forwarding) ──
+- name: "FORWARDING | Настройка conditional forwarding"
+  ansible.builtin.template:
+    src: named.conf.local.j2
+    dest: "{{ bind_dir }}/named.conf.local"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: restart bind9
+
+# ── Проверка ──
+- name: "FORWARDING | Проверка named-checkconf"
+  ansible.builtin.command:
+    cmd: named-checkconf
+  changed_when: false
+
+# ── Перезапуск ──
+- name: "FORWARDING | Применение конфигурации"
+  ansible.builtin.meta: flush_handlers
+
+# ── Ожидание ──
+- name: "FORWARDING | Ожидание запуска Bind9"
+  ansible.builtin.wait_for:
+    port: 53
+    host: "{{ forwarding_ip }}"
+    delay: 2
+    timeout: 30
+
+# ── Тесты: внешние домены (upstream) ──
+- name: "FORWARDING | Тест — Внешние домены (через upstream)"
+  ansible.builtin.command:
+    cmd: "dig +short +time=5 {{ item }} @{{ forwarding_ip }}"
+  register: upstream_tests
+  loop:
+    - "google.com"
+    - "github.com"
+    - "wikipedia.org"
+  changed_when: false
+  ignore_errors: true
+
+- name: "FORWARDING | Результаты upstream"
+  ansible.builtin.debug:
+    msg: "{{ item.item }} → {{ item.stdout_lines[0] | default('NO ANSWER') }} (upstream)"
+  loop: "{{ upstream_tests.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# ── Тесты: локальный домен (conditional → Primary) ──
+- name: "FORWARDING | Тест — Локальный домен (через Primary)"
+  ansible.builtin.command:
+    cmd: "dig +short +time=3 {{ item.name }}.{{ domain }} @{{ forwarding_ip }}"
+  register: local_tests
+  loop: "{{ dns_a_records[:3] }}"
+  changed_when: false
+  ignore_errors: true
+
+- name: "FORWARDING | Результаты conditional forwarding"
+  ansible.builtin.debug:
+    msg: "{{ item.item.name }}.{{ domain }} → {{ item.stdout | default('N/A (Primary не готов?)') }} (→ Primary)"
+  loop: "{{ local_tests.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+# ── Тест кеширования ──
+- name: "FORWARDING | Тест кеша — Запрос 1 (холодный)"
+  ansible.builtin.command:
+    cmd: "dig example.com @{{ forwarding_ip }} +stats"
+  register: fwd_cold
+  changed_when: false
+  ignore_errors: true
+
+- name: "FORWARDING | Тест кеша — Запрос 2 (горячий)"
+  ansible.builtin.command:
+    cmd: "dig example.com @{{ forwarding_ip }} +stats"
+  register: fwd_hot
+  changed_when: false
+  ignore_errors: true
+
+- name: "FORWARDING | Результат кеширования"
+  ansible.builtin.debug:
+    msg:
+      - "1-й запрос: {{ fwd_cold.stdout | regex_search('Query time: (\\d+)', '\\1') | default(['N/A']) | first }}ms"
+      - "2-й (кеш): {{ fwd_hot.stdout | regex_search('Query time: (\\d+)', '\\1') | default(['N/A']) | first }}ms"
+
+- name: "FORWARDING ✓ Сервер готов"
+  ansible.builtin.debug:
+    msg:
+      - "═══════════════════════════════════════"
+      - "FORWARDING DNS СЕРВЕР ГОТОВ!"
+      - "IP:       {{ forwarding_ip }}"
+      - "Режим:    forward only"
+      - "Upstream: {{ forwarders | join(', ') }}"
+      - "Local:    {{ domain }} → {{ primary_ip }}"
+      - "Кеш:      128MB"
+      - "═══════════════════════════════════════"

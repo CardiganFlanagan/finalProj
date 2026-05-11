@@ -1,0 +1,22 @@
+// ═══════════════════════════════════════════════════════════
+// Primary DNS — Zone Declarations
+// Managed by Ansible — DO NOT EDIT MANUALLY
+// ═══════════════════════════════════════════════════════════
+
+// Forward Zone: {{ domain }}
+zone "{{ domain }}" {
+    type master;
+    file "{{ zones_dir }}/forward.{{ domain }}.db";
+    allow-update { none; };
+    allow-transfer { {{ secondary_ip }}; };
+    also-notify { {{ secondary_ip }}; };
+};
+
+// Reverse Zone: {{ reverse_zone }}.in-addr.arpa
+zone "{{ reverse_zone }}.in-addr.arpa" {
+    type master;
+    file "{{ zones_dir }}/reverse.{{ reverse_zone }}.db";
+    allow-update { none; };
+    allow-transfer { {{ secondary_ip }}; };
+    also-notify { {{ secondary_ip }}; };
+};

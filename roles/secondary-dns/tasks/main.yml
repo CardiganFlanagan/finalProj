@@ -1,0 +1,124 @@
+---
+# ════════════════════════════════════════════════════════════
+# Role: secondary-dns — Человек 2 — Slave DNS Server
+# ЗАВИСИМОСТЬ: Primary DNS должен быть настроен!
+# ════════════════════════════════════════════════════════════
+
+- name: "SECONDARY | Проверка доступности Primary DNS"
+  ansible.builtin.command:
+    cmd: "dig +short +time=3 SOA {{ domain }} @{{ primary_ip }}"
+  register: primary_check
+  changed_when: false
+  failed_when: primary_check.stdout == ""
+  ignore_errors: true
+
+- name: "SECONDARY | Предупреждение если Primary недоступен"
+  ansible.builtin.debug:
+    msg: "⚠ Primary DNS ({{ primary_ip }}) не отвечает. Zone transfer может не сработать."
+  when: primary_check.stdout == ""
+
+# ── Права на каталог зон (slave нужна запись!) ──
+- name: "SECONDARY | Настройка прав на каталог зон (запись для bind)"
+  ansible.builtin.file:
+    path: "{{ zones_dir }}"
+    state: directory
+    owner: bind
+    group: bind
+    mode: "0775"
+
+# ── named.conf.options ──
+- name: "SECONDARY | Настройка named.conf.options"
+  ansible.builtin.template:
+    src: named.conf.options.j2
+    dest: "{{ bind_dir }}/named.conf.options"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: restart bind9
+
+# ── named.conf.local (slave зоны) ──
+- name: "SECONDARY | Объявление slave-зон"
+  ansible.builtin.template:
+    src: named.conf.local.j2
+    dest: "{{ bind_dir }}/named.conf.local"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: restart bind9
+
+# ── Проверка конфигурации ──
+- name: "SECONDARY | Проверка named-checkconf"
+  ansible.builtin.command:
+    cmd: named-checkconf
+  changed_when: false
+
+# ── Перезапуск ──
+- name: "SECONDARY | Применение конфигурации"
+  ansible.builtin.meta: flush_handlers
+
+# ── Ожидание запуска ──
+- name: "SECONDARY | Ожидание запуска Bind9"
+  ansible.builtin.wait_for:
+    port: 53
+    host: "{{ secondary_ip }}"
+    delay: 2
+    timeout: 30
+
+# ── Ожидание Zone Transfer ──
+- name: "SECONDARY | Ожидание zone transfer (до 30 сек)"
+  ansible.builtin.wait_for:
+    path: "{{ zones_dir }}/slave.forward.{{ domain }}.db"
+    timeout: 30
+  ignore_errors: true
+  register: zone_transfer
+
+- name: "SECONDARY | Статус zone transfer"
+  ansible.builtin.debug:
+    msg: "{{ 'Zone transfer УСПЕШЕН!' if not zone_transfer.failed else 'Zone transfer не произошёл — проверьте Primary' }}"
+
+# ── Тесты ──
+- name: "SECONDARY | Тест — Forward lookup через Secondary"
+  ansible.builtin.command:
+    cmd: "dig +short {{ item.name }}.{{ domain }} @{{ secondary_ip }}"
+  register: secondary_tests
+  loop: "{{ dns_a_records[:4] }}"
+  changed_when: false
+  ignore_errors: true
+
+- name: "SECONDARY | Результаты"
+  ansible.builtin.debug:
+    msg: "{{ item.item.name }}.{{ domain }} → {{ item.stdout | default('NO ANSWER') }}"
+  loop: "{{ secondary_tests.results }}"
+  loop_control:
+    label: "{{ item.item.name }}"
+
+# ── Сравнение Serial ──
+- name: "SECONDARY | Получение SOA Serial с Primary"
+  ansible.builtin.command:
+    cmd: "dig +short SOA {{ domain }} @{{ primary_ip }}"
+  register: primary_soa
+  changed_when: false
+  ignore_errors: true
+
+- name: "SECONDARY | Получение SOA Serial с Secondary"
+  ansible.builtin.command:
+    cmd: "dig +short SOA {{ domain }} @{{ secondary_ip }}"
+  register: secondary_soa
+  changed_when: false
+  ignore_errors: true
+
+- name: "SECONDARY | Сравнение SOA Serial"
+  ansible.builtin.debug:
+    msg:
+      - "Primary SOA:   {{ primary_soa.stdout | default('N/A') }}"
+      - "Secondary SOA: {{ secondary_soa.stdout | default('N/A') }}"
+
+- name: "SECONDARY ✓ Сервер готов"
+  ansible.builtin.debug:
+    msg:
+      - "═══════════════════════════════════════"
+      - "SECONDARY DNS СЕРВЕР ГОТОВ!"
+      - "IP:     {{ secondary_ip }}"
+      - "Master: {{ primary_ip }}"
+      - "Тип:    Slave (автосинхронизация)"
+      - "═══════════════════════════════════════"

@@ -1,0 +1,69 @@
+// ═══════════════════════════════════════════════════════════
+// Primary DNS Server — named.conf.options
+// Managed by Ansible — DO NOT EDIT MANUALLY
+// Generated: {{ ansible_date_time.iso8601 }}
+// ═══════════════════════════════════════════════════════════
+
+acl "trusted" {
+    {{ network }};
+    localhost;
+    localnets;
+};
+
+options {
+    directory "/var/cache/bind";
+
+    // ── Безопасность ──
+    dnssec-validation auto;
+    auth-nxdomain no;
+    version "not disclosed";
+
+    // ── Доступ ──
+    allow-query     { trusted; };
+    allow-transfer  { {{ secondary_ip }}; };
+    also-notify     { {{ secondary_ip }}; };
+
+    // ── Рекурсия ──
+    recursion yes;
+    allow-recursion { trusted; };
+
+    // ── Интерфейсы ──
+    listen-on    { {{ primary_ip }}; 127.0.0.1; };
+    listen-on-v6 { none; };
+
+    // ── Производительность ──
+    max-cache-size 256m;
+    max-cache-ttl 86400;
+
+    // ── Ограничение доступа к кешу ──
+    allow-query-cache { trusted; };
+};
+
+// ── Логирование ──
+logging {
+    channel default_log {
+        file "{{ log_dir }}/default.log" versions 5 size 10m;
+        severity info;
+        print-time yes;
+        print-severity yes;
+        print-category yes;
+    };
+
+    channel query_log {
+        file "{{ log_dir }}/queries.log" versions 5 size 50m;
+        severity info;
+        print-time yes;
+    };
+
+    channel transfer_log {
+        file "{{ log_dir }}/transfers.log" versions 3 size 5m;
+        severity info;
+        print-time yes;
+    };
+
+    category default  { default_log; };
+    category queries  { query_log; };
+    category xfer-in  { transfer_log; };
+    category xfer-out { transfer_log; };
+    category notify   { transfer_log; };
+};

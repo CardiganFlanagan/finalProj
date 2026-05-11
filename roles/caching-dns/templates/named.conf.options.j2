@@ -1,0 +1,72 @@
+// ═══════════════════════════════════════════════════════════
+// Caching-Only DNS Server — named.conf.options
+// Managed by Ansible — DO NOT EDIT MANUALLY
+//
+// Этот сервер НЕ хранит зоны. Только кеширует ответы.
+// ═══════════════════════════════════════════════════════════
+
+acl "trusted" {
+    {{ network }};
+    localhost;
+    localnets;
+};
+
+options {
+    directory "/var/cache/bind";
+
+    // ══ КЕШИРОВАНИЕ ══
+    max-cache-size 256m;
+    max-cache-ttl 86400;
+    max-ncache-ttl 3600;
+    cleaning-interval 30;
+
+    // ══ БЕЗОПАСНОСТЬ ══
+    dnssec-validation auto;
+    auth-nxdomain no;
+    version "not disclosed";
+
+    // ══ ДОСТУП ══
+    allow-query       { trusted; };
+    allow-query-cache { trusted; };
+    allow-transfer    { none; };
+
+    // ══ РЕКУРСИЯ (обязательна для кеширования!) ══
+    recursion yes;
+    allow-recursion { trusted; };
+
+    // ══ ИНТЕРФЕЙСЫ ══
+    listen-on    { {{ caching_ip }}; 127.0.0.1; };
+    listen-on-v6 { none; };
+
+    // ══ RATE LIMITING ══
+    rate-limit {
+        responses-per-second 5;
+        window 5;
+    };
+};
+
+logging {
+    channel default_log {
+        file "{{ log_dir }}/default.log" versions 3 size 10m;
+        severity info;
+        print-time yes;
+        print-severity yes;
+    };
+
+    channel query_log {
+        file "{{ log_dir }}/queries.log" versions 5 size 50m;
+        severity info;
+        print-time yes;
+    };
+
+    channel security_log {
+        file "{{ log_dir }}/security.log" versions 3 size 10m;
+        severity warning;
+        print-time yes;
+        print-severity yes;
+    };
+
+    category default  { default_log; };
+    category queries  { query_log; };
+    category security { security_log; };
+};

@@ -1,0 +1,94 @@
+---
+# ════════════════════════════════════════════════════════════
+# Role: caching-dns — Человек 3 — Caching-Only DNS Server
+# ЗАВИСИМОСТЬ: нет (можно запускать параллельно)
+# ════════════════════════════════════════════════════════════
+
+# ── named.conf.options ──
+- name: "CACHING | Настройка named.conf.options"
+  ansible.builtin.template:
+    src: named.conf.options.j2
+    dest: "{{ bind_dir }}/named.conf.options"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: restart bind9
+
+# ── named.conf.local (пустой — зон нет!) ──
+- name: "CACHING | named.conf.local (без зон)"
+  ansible.builtin.template:
+    src: named.conf.local.j2
+    dest: "{{ bind_dir }}/named.conf.local"
+    owner: root
+    group: bind
+    mode: "0644"
+  notify: restart bind9
+
+# ── Проверка ──
+- name: "CACHING | Проверка named-checkconf"
+  ansible.builtin.command:
+    cmd: named-checkconf
+  changed_when: false
+
+# ── Перезапуск ──
+- name: "CACHING | Применение конфигурации"
+  ansible.builtin.meta: flush_handlers
+
+# ── Ожидание запуска ──
+- name: "CACHING | Ожидание запуска Bind9"
+  ansible.builtin.wait_for:
+    port: 53
+    host: "{{ caching_ip }}"
+    delay: 2
+    timeout: 30
+
+# ── Тесты ──
+- name: "CACHING | Тест — Резолвинг внешних доменов"
+  ansible.builtin.command:
+    cmd: "dig +short +time=5 {{ item }} @{{ caching_ip }}"
+  register: external_tests
+  loop:
+    - "google.com"
+    - "github.com"
+    - "cloudflare.com"
+  changed_when: false
+  ignore_errors: true
+
+- name: "CACHING | Результаты"
+  ansible.builtin.debug:
+    msg: "{{ item.item }} → {{ item.stdout_lines[0] | default('NO ANSWER') }}"
+  loop: "{{ external_tests.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+# ── Тест кеширования ──
+- name: "CACHING | Тест кеша — Холодный запрос"
+  ansible.builtin.command:
+    cmd: "dig example.com @{{ caching_ip }} +stats"
+  register: cold_query
+  changed_when: false
+  ignore_errors: true
+
+- name: "CACHING | Тест кеша — Горячий запрос (из кеша)"
+  ansible.builtin.command:
+    cmd: "dig example.com @{{ caching_ip }} +stats"
+  register: hot_query
+  changed_when: false
+  ignore_errors: true
+
+- name: "CACHING | Результат кеширования"
+  ansible.builtin.debug:
+    msg:
+      - "Холодный: {{ cold_query.stdout | regex_search('Query time: (\\d+)', '\\1') | default(['N/A']) | first }}ms"
+      - "Горячий:  {{ hot_query.stdout | regex_search('Query time: (\\d+)', '\\1') | default(['N/A']) | first }}ms"
+
+- name: "CACHING ✓ Сервер готов"
+  ansible.builtin.debug:
+    msg:
+      - "═══════════════════════════════════════"
+      - "CACHING DNS СЕРВЕР ГОТОВ!"
+      - "IP:        {{ caching_ip }}"
+      - "Кеш:       256MB"
+      - "Max TTL:   86400 сек"
+      - "Команды:   rndc stats | rndc flush"
+      - "═══════════════════════════════════════"

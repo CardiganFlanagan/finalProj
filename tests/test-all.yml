@@ -1,0 +1,171 @@
+---
+# ════════════════════════════════════════════════════════════
+# test-all.yml — Проверка всей DNS инфраструктуры
+#
+# Запуск: ansible-playbook -i inventory/hosts.yml tests/test-all.yml
+# ════════════════════════════════════════════════════════════
+
+- name: "ТЕСТ — Полная проверка DNS инфраструктуры"
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars_files:
+    - ../inventory/group_vars/all.yml
+
+  tasks:
+
+    # ═══ PRIMARY DNS ═══
+    - name: "═══ Тест 1: Primary DNS ({{ primary_ip }}) ═══"
+      ansible.builtin.debug:
+        msg: "Проверка Primary DNS..."
+
+    - name: "PRIMARY | A-записи"
+      ansible.builtin.command:
+        cmd: "dig +short {{ item.name }}.{{ domain }} @{{ primary_ip }}"
+      register: primary_a
+      loop: "{{ dns_a_records }}"
+      changed_when: false
+      ignore_errors: true
+
+    - name: "PRIMARY | Проверка A-записей"
+      ansible.builtin.assert:
+        that: item.stdout == item.item.ip
+        fail_msg: "FAIL: {{ item.item.name }} → {{ item.stdout }} (ожидалось {{ item.item.ip }})"
+        success_msg: "OK: {{ item.item.name }}.{{ domain }} → {{ item.stdout }}"
+      loop: "{{ primary_a.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      ignore_errors: true
+
+    - name: "PRIMARY | NS записи"
+      ansible.builtin.command:
+        cmd: "dig +short {{ domain }} NS @{{ primary_ip }}"
+      register: primary_ns
+      changed_when: false
+
+    - name: "PRIMARY | Проверка NS"
+      ansible.builtin.assert:
+        that: primary_ns.stdout_lines | length >= 2
+        success_msg: "OK: {{ primary_ns.stdout_lines | length }} NS записей"
+        fail_msg: "FAIL: NS записей < 2"
+      ignore_errors: true
+
+    - name: "PRIMARY | MX запись"
+      ansible.builtin.command:
+        cmd: "dig +short {{ domain }} MX @{{ primary_ip }}"
+      register: primary_mx
+      changed_when: false
+
+    - name: "PRIMARY | Проверка MX"
+      ansible.builtin.assert:
+        that: primary_mx.stdout | length > 0
+        success_msg: "OK: MX = {{ primary_mx.stdout }}"
+        fail_msg: "FAIL: MX запись отсутствует"
+      ignore_errors: true
+
+    # ═══ SECONDARY DNS ═══
+    - name: "═══ Тест 2: Secondary DNS ({{ secondary_ip }}) ═══"
+      ansible.builtin.debug:
+        msg: "Проверка Secondary DNS..."
+
+    - name: "SECONDARY | A-записи через slave"
+      ansible.builtin.command:
+        cmd: "dig +short {{ item.name }}.{{ domain }} @{{ secondary_ip }}"
+      register: secondary_a
+      loop: "{{ dns_a_records[:5] }}"
+      changed_when: false
+      ignore_errors: true
+
+    - name: "SECONDARY | Проверка A-записей"
+      ansible.builtin.assert:
+        that: item.stdout == item.item.ip
+        fail_msg: "FAIL (slave): {{ item.item.name }} → {{ item.stdout }}"
+        success_msg: "OK (slave): {{ item.item.name }} → {{ item.stdout }}"
+      loop: "{{ secondary_a.results }}"
+      loop_control:
+        label: "{{ item.item.name }}"
+      ignore_errors: true
+
+    - name: "SECONDARY | SOA Serial сравнение"
+      ansible.builtin.command:
+        cmd: "dig +short SOA {{ domain }} @{{ item }}"
+      register: soa_check
+      loop:
+        - "{{ primary_ip }}"
+        - "{{ secondary_ip }}"
+      changed_when: false
+      ignore_errors: true
+
+    - name: "SECONDARY | Проверка Serial"
+      ansible.builtin.debug:
+        msg:
+          - "Primary SOA:   {{ soa_check.results[0].stdout | default('N/A') }}"
+          - "Secondary SOA: {{ soa_check.results[1].stdout | default('N/A') }}"
+
+    # ═══ CACHING DNS ═══
+    - name: "═══ Тест 3: Caching DNS ({{ caching_ip }}) ═══"
+      ansible.builtin.debug:
+        msg: "Проверка Caching DNS..."
+
+    - name: "CACHING | Внешние домены"
+      ansible.builtin.command:
+        cmd: "dig +short +time=5 {{ item }} @{{ caching_ip }}"
+      register: cache_test
+      loop:
+        - "google.com"
+        - "github.com"
+      changed_when: false
+      ignore_errors: true
+
+    - name: "CACHING | Проверка"
+      ansible.builtin.assert:
+        that: item.stdout | length > 0
+        success_msg: "OK: {{ item.item }} → {{ item.stdout_lines[0] | default('') }}"
+        fail_msg: "FAIL: {{ item.item }} не резолвится"
+      loop: "{{ cache_test.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      ignore_errors: true
+
+    # ═══ FORWARDING DNS ═══
+    - name: "═══ Тест 4: Forwarding DNS ({{ forwarding_ip }}) ═══"
+      ansible.builtin.debug:
+        msg: "Проверка Forwarding DNS..."
+
+    - name: "FORWARDING | Upstream (внешние)"
+      ansible.builtin.command:
+        cmd: "dig +short +time=5 google.com @{{ forwarding_ip }}"
+      register: fwd_upstream
+      changed_when: false
+      ignore_errors: true
+
+    - name: "FORWARDING | Проверка upstream"
+      ansible.builtin.assert:
+        that: fwd_upstream.stdout | length > 0
+        success_msg: "OK: google.com → {{ fwd_upstream.stdout_lines[0] | default('') }} (upstream)"
+        fail_msg: "FAIL: upstream не работает"
+      ignore_errors: true
+
+    - name: "FORWARDING | Conditional (локальные)"
+      ansible.builtin.command:
+        cmd: "dig +short +time=3 {{ primary_host }}.{{ domain }} @{{ forwarding_ip }}"
+      register: fwd_local
+      changed_when: false
+      ignore_errors: true
+
+    - name: "FORWARDING | Проверка conditional"
+      ansible.builtin.assert:
+        that: fwd_local.stdout == primary_ip
+        success_msg: "OK: {{ primary_host }}.{{ domain }} → {{ fwd_local.stdout }} (→ Primary)"
+        fail_msg: "FAIL: conditional forwarding → {{ fwd_local.stdout | default('NO ANSWER') }}"
+      ignore_errors: true
+
+    # ═══ ИТОГО ═══
+    - name: "═══════════════════════════════════════"
+      ansible.builtin.debug:
+        msg:
+          - "═══════════════════════════════════════"
+          - "ТЕСТИРОВАНИЕ ЗАВЕРШЕНО"
+          - "Проверьте вывод выше на наличие FAIL"
+          - "═══════════════════════════════════════"

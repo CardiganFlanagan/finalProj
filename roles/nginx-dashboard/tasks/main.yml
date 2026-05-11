@@ -1,0 +1,105 @@
+---
+# ════════════════════════════════════════════════════════════
+# Role: nginx-dashboard — Веб-мониторинг DNS инфраструктуры
+# ════════════════════════════════════════════════════════════
+
+- name: "DASHBOARD | Установка Nginx и fcgiwrap"
+  ansible.builtin.apt:
+    name:
+      - nginx
+      - fcgiwrap
+    state: present
+
+- name: "DASHBOARD | Создание каталога дашборда"
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: www-data
+    group: www-data
+    mode: "0755"
+  loop:
+    - "/var/www/dns-dashboard"
+    - "/var/www/dns-dashboard/api"
+
+- name: "DASHBOARD | Копирование HTML дашборда"
+  ansible.builtin.template:
+    src: index.html.j2
+    dest: /var/www/dns-dashboard/index.html
+    owner: www-data
+    group: www-data
+    mode: "0644"
+
+- name: "DASHBOARD | Установка CGI health check скрипта"
+  ansible.builtin.template:
+    src: dns-status.sh.j2
+    dest: /usr/lib/cgi-bin/dns-status.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: "DASHBOARD | Конфигурация Nginx"
+  ansible.builtin.template:
+    src: nginx-dashboard.conf.j2
+    dest: /etc/nginx/sites-available/dns-dashboard
+    owner: root
+    group: root
+    mode: "0644"
+  notify: restart nginx
+
+- name: "DASHBOARD | Активация сайта"
+  ansible.builtin.file:
+    src: /etc/nginx/sites-available/dns-dashboard
+    dest: /etc/nginx/sites-enabled/dns-dashboard
+    state: link
+  notify: restart nginx
+
+- name: "DASHBOARD | Удаление default сайта"
+  ansible.builtin.file:
+    path: /etc/nginx/sites-enabled/default
+    state: absent
+  notify: restart nginx
+
+- name: "DASHBOARD | Настройка cron health check"
+  ansible.builtin.cron:
+    name: "DNS health check"
+    minute: "*"
+    job: "/usr/lib/cgi-bin/dns-status.sh > /var/www/dns-dashboard/api/status.json 2>/dev/null"
+
+- name: "DASHBOARD | Первый запуск health check"
+  ansible.builtin.command:
+    cmd: "/usr/lib/cgi-bin/dns-status.sh"
+  register: health_output
+  changed_when: false
+
+- name: "DASHBOARD | Сохранение результата"
+  ansible.builtin.copy:
+    content: "{{ health_output.stdout }}"
+    dest: /var/www/dns-dashboard/api/status.json
+    owner: www-data
+    group: www-data
+    mode: "0644"
+
+- name: "DASHBOARD | Открытие порта {{ dashboard_port }}"
+  community.general.ufw:
+    rule: allow
+    port: "{{ dashboard_port | string }}"
+    proto: tcp
+  ignore_errors: true
+
+- name: "DASHBOARD | Запуск сервисов"
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - fcgiwrap
+    - nginx
+
+- name: "DASHBOARD ✓ Готов"
+  ansible.builtin.debug:
+    msg:
+      - "═══════════════════════════════════════"
+      - "DASHBOARD ГОТОВ!"
+      - "URL: http://{{ primary_ip }}:{{ dashboard_port }}"
+      - "API: http://{{ primary_ip }}:{{ dashboard_port }}/api/status"
+      - "═══════════════════════════════════════"

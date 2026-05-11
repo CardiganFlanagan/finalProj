@@ -1,0 +1,27 @@
+// ═══════════════════════════════════════════════════════════
+// Forwarding DNS — Conditional Forwarding
+// Managed by Ansible
+//
+// {{ domain }} → Primary DNS ({{ primary_ip }})
+// Всё остальное → upstream ({{ forwarders | join(', ') }})
+// ═══════════════════════════════════════════════════════════
+
+// Условный форвардинг: локальный домен → Primary
+zone "{{ domain }}" {
+    type forward;
+    forward only;
+    forwarders {
+        {{ primary_ip }};       // Primary DNS
+        {{ secondary_ip }};     // Secondary DNS (fallback)
+    };
+};
+
+// Обратная зона → Primary
+zone "{{ reverse_zone }}.in-addr.arpa" {
+    type forward;
+    forward only;
+    forwarders {
+        {{ primary_ip }};
+        {{ secondary_ip }};
+    };
+};

@@ -1,0 +1,80 @@
+---
+# ════════════════════════════════════════════════════════════
+# Общие переменные для всей DNS инфраструктуры
+# Отредактируйте под свою сеть перед запуском
+# ════════════════════════════════════════════════════════════
+
+# ── Домен ──
+domain: "lab.com"
+admin_email: "root.lab.com"       # DNS-формат: точка вместо @
+
+# ── Сеть ──
+network: "192.168.1.0/24"
+reverse_zone: "1.168.192"         # для in-addr.arpa
+
+# ── IP-адреса DNS серверов ──
+primary_ip: "192.168.1.10"
+primary_host: "ns1"
+
+secondary_ip: "192.168.1.11"
+secondary_host: "ns2"
+
+caching_ip: "192.168.1.12"
+caching_host: "cache"
+
+forwarding_ip: "192.168.1.13"
+forwarding_host: "fwd"
+
+# ── Upstream DNS (для форвардера) ──
+forwarders:
+  - "8.8.8.8"        # Google
+  - "8.8.4.4"        # Google Secondary
+  - "1.1.1.1"        # Cloudflare
+
+# ── SOA параметры ──
+soa_serial: "{{ ansible_date_time.year }}{{ ansible_date_time.month }}{{ ansible_date_time.day }}01"
+soa_refresh: 604800       # 1 неделя
+soa_retry: 86400          # 1 день
+soa_expire: 2419200       # 4 недели
+soa_neg_cache_ttl: 604800 # 1 неделя
+soa_ttl: 604800
+
+# ── Хосты в сети (A-записи) ──
+dns_a_records:
+  # DNS серверы
+  - { name: "ns1",     ip: "192.168.1.10" }
+  - { name: "ns2",     ip: "192.168.1.11" }
+  - { name: "cache",   ip: "192.168.1.12" }
+  - { name: "fwd",     ip: "192.168.1.13" }
+  # Рабочие станции
+  - { name: "laptop1", ip: "192.168.1.21" }
+  - { name: "laptop2", ip: "192.168.1.22" }
+  - { name: "pc1",     ip: "192.168.1.23" }
+  - { name: "pc2",     ip: "192.168.1.24" }
+  - { name: "pc3",     ip: "192.168.1.25" }
+  # Устройства
+  - { name: "phone",   ip: "192.168.1.26" }
+  - { name: "printer", ip: "192.168.1.27" }
+  # Серверы
+  - { name: "server1", ip: "192.168.1.30" }
+  - { name: "server2", ip: "192.168.1.31" }
+  - { name: "nas",     ip: "192.168.1.40" }
+
+# ── CNAME записи (алиасы) ──
+dns_cname_records:
+  - { name: "www",   target: "server1.{{ domain }}." }
+  - { name: "mail",  target: "server1.{{ domain }}." }
+  - { name: "ftp",   target: "nas.{{ domain }}." }
+  - { name: "files", target: "nas.{{ domain }}." }
+
+# ── MX записи ──
+dns_mx_records:
+  - { priority: 10, host: "server1.{{ domain }}." }
+
+# ── Пути Bind9 ──
+bind_dir: "/etc/bind"
+zones_dir: "/etc/bind/zones"
+log_dir: "/var/log/named"
+
+# ── Dashboard ──
+dashboard_port: 8080

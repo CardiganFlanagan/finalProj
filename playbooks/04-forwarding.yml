@@ -1,0 +1,9 @@
+---
+# Человек 4 — запуск только Forwarding DNS
+# ansible-playbook -i inventory/hosts.yml playbooks/04-forwarding.yml
+- name: "Forwarding DNS Setup"
+  hosts: forwarding
+  become: true
+  roles:
+    - common
+    - forwarding-dns
